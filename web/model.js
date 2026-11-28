@@ -17,6 +17,8 @@ export function requestFor(save, draft) {
   const deck = (draft.deck || []).map(({key,score,baoId,lingId}) => ({key,score,baoId,lingId}));
   const original = (save.deck || []).map(({key,score,baoId,lingId}) => ({key,score,baoId,lingId}));
   if (JSON.stringify(deck) !== JSON.stringify(original)) request.deck = deck;
+  const {difficulty, unlockRoles, maxTalents} = draft.progression || {};
+  if (difficulty !== undefined || unlockRoles || maxTalents) request.progression = {difficulty, unlockRoles, maxTalents};
   return request;
 }
 
@@ -58,7 +60,7 @@ export function isDirty(save, draft) {
   const req = requestFor(save, draft);
   return Object.keys(req.fields).length > 0 || JSON.stringify(save.equipped) !== JSON.stringify(draft.equipped) ||
     JSON.stringify(save.warehouse) !== JSON.stringify(draft.warehouse) ||
-    JSON.stringify(save.relics.map(r => ({ ref: r.ref }))) !== JSON.stringify(req.relics) || req.deck !== undefined;
+    JSON.stringify(save.relics.map(r => ({ ref: r.ref }))) !== JSON.stringify(req.relics) || req.deck !== undefined || req.progression !== undefined;
 }
 
 export function saveLabel(path) {

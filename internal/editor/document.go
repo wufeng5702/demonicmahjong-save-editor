@@ -89,6 +89,58 @@ func (d *document) replace(changes map[string]string) []byte {
 	return []byte(text)
 }
 
+type arrayDocument struct {
+	raw      jsontext.Value
+	rows     []span
+	appendAt int
+}
+
+func parseArray(raw jsontext.Value) (*arrayDocument, error) {
+	if raw.Kind() == jsontext.KindNull {
+		raw = jsontext.Value("[]")
+	}
+	dec := jsontext.NewDecoder(bytes.NewReader(raw))
+	token, err := dec.ReadToken()
+	if err != nil || token.Kind() != jsontext.KindBeginArray {
+		return nil, fmt.Errorf("存档字段必须是数组")
+	}
+	a := &arrayDocument{raw: raw, appendAt: int(dec.InputOffset())}
+	for dec.PeekKind() != jsontext.KindEndArray {
+		value, err := dec.ReadValue()
+		if err != nil {
+			return nil, err
+		}
+		end := int(dec.InputOffset())
+		a.rows = append(a.rows, span{end - len(value), end})
+		a.appendAt = end
+	}
+	_, err = dec.ReadToken()
+	return a, err
+}
+
+func (a *arrayDocument) replace(changes map[int]string, additions []string) string {
+	var updated strings.Builder
+	cursor := 0
+	for index, row := range a.rows {
+		if value, ok := changes[index]; ok {
+			updated.Write(a.raw[cursor:row.start])
+			updated.WriteString(value)
+			cursor = row.end
+		}
+	}
+	if len(additions) != 0 {
+		// Append before the trailing whitespace and closing bracket.
+		updated.Write(a.raw[cursor:a.appendAt])
+		if len(a.rows) != 0 {
+			updated.WriteByte(',')
+		}
+		updated.WriteString(strings.Join(additions, ","))
+		cursor = a.appendAt
+	}
+	updated.Write(a.raw[cursor:])
+	return updated.String()
+}
+
 func Hash(raw []byte) string {
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])

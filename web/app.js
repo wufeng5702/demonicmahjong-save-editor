@@ -54,7 +54,7 @@ function updateSaveOptions(path) {
 
 function adopt(snapshot) {
   save = snapshot;
-  draft = { fields: {...save.fields}, equipped: [...save.equipped], warehouse: [...save.warehouse], relics: save.relics.map(r => ({...r})), deck: save.deck.map(row => ({...row})) };
+  draft = { fields: {...save.fields}, equipped: [...save.equipped], warehouse: [...save.warehouse], relics: save.relics.map(r => ({...r})), deck: save.deck.map(row => ({...row})), progression: {} };
   updateSaveOptions(save.path);
   selectedEquipped.clear(); selectedWarehouse.clear(); selectedRelics.clear(); selectedCandidates.clear(); selectedDeck.clear();
   deckEdit = null;
@@ -440,23 +440,61 @@ function renderDeck() {
 }
 
 function renderNumbers() {
+  const {difficulty, lockedRoles, unmaxedTalents} = save.progression || {};
+  const range = difficulty && difficulty.min <= difficulty.max;
+  const difficultyValue = draft.progression.difficulty ?? difficulty?.current;
+  const options = range ? Array.from({length:difficulty.max-difficulty.min+1}, (_,i) => difficulty.min+i) : [];
+  const difficultyStatus = !difficulty ? '存档中无有效难度记录' : range
+    ? `读取值 ${difficulty.current} · 可设 ${difficulty.min}–${difficulty.max}`
+    : `通关难度 ${difficulty.min} 超出可设范围`;
+  const actions = [
+    {key:'unlockRoles', label:'一键解锁剩余角色', remaining:lockedRoles, available:'待解锁', unit:'名', done:'可用角色已全部解锁'},
+    {key:'maxTalents', label:'一键解锁并点满天赋', remaining:unmaxedTalents, available:'待点满', unit:'项', done:'天赋已全部点满'},
+  ];
+  const progressionControls = `
+    <label class="number-field">
+      <strong>账号最高难度</strong>
+      <select id="account-difficulty" ${range ? '' : 'disabled'} aria-label="账号最高难度" aria-describedby="account-difficulty-hint">
+        ${options.includes(difficulty?.current) ? '' : '<option value="">保持读取值</option>'}
+        ${options.map(n => `<option value="${n}" ${n === difficultyValue ? 'selected' : ''}>${n}</option>`).join('')}
+      </select>
+      <small id="account-difficulty-hint">${difficultyStatus}</small>
+    </label>
+    ${actions.map(({key,label,remaining,available,unit,done}) => {
+      const staged = !!draft.progression[key];
+      const status = remaining == null ? '存档中无有效列表' : !remaining ? done
+        : staged ? `已加入待保存：${remaining} ${unit}` : `${available} ${remaining} ${unit}`;
+      return `<div class="number-field"><button type="button" class="${staged ? 'primary' : ''}" data-progression-action="${key}" aria-pressed="${staged}" aria-describedby="${key}-hint" ${remaining ? '' : 'disabled'}>${label}</button><small id="${key}-hint">${status}</small></div>`;
+    }).join('')}`;
   const groups = [
     ['金币与血量', ['Coin','Hp','HpMax','AccHpLost']],
     ['麻将对局', ['InitSwapPaiTotal','SwapPaiTurnTotal','HuPaiSlotsCount']],
     ['灵俑容量', ['LingYongSlotNum','XiaoChouRepositorySlot']],
-    ['局外资源', ['AccountGameData.currency.lowTokenCount','AccountGameData.currency.premiumTokenCount']],
+    ['局外资源', ['AccountGameData.currency.lowTokenCount','AccountGameData.currency.premiumTokenCount'], progressionControls],
   ];
   $('content').innerHTML = `<div class="page-title"><div class="title-line"><h2>数值编辑</h2><span class="page-inline-tip">显示的是存档原始值。游戏可能因技能、遗物或 GameConfig 在运行时另行计算最终数值。</span></div></div>
-    <div class="number-sections">${groups.map(([title,keys]) => `<section class="panel number-panel"><div class="panel-heading"><h3>${title}</h3></div><div class="number-grid">${keys.map(key => {
+    <div class="number-sections">${groups.map(([title,keys,extra = '']) => `<section class="panel number-panel"><div class="panel-heading"><h3>${title}</h3></div><div class="number-grid">${keys.map(key => {
       const field = boot.fields.find(f => f.key === key);
       const current = save.fields[key];
       const available = current !== undefined;
       const caption = available ? `读取值 ${current}` : '存档中无有效字段';
       return `<label class="number-field" title="${esc(key)}；${esc(caption)}"><strong>${esc(field.label)}</strong><input data-field="${key}" aria-label="${esc(field.label)}" type="text" inputmode="${field.integer ? 'numeric' : 'decimal'}" value="${esc(draft.fields[key])}" ${available ? '' : 'disabled'}><small>${esc(caption)}</small></label>`;
-    }).join('')}</div></section>`).join('')}</div>
+    }).join('')}${extra}</div></section>`).join('')}</div>
     <button id="reset-numbers">撤销数值页修改</button>`;
   for (const input of document.querySelectorAll('[data-field]')) input.oninput = () => { draft.fields[input.dataset.field] = input.value; updateState(); };
-  $('reset-numbers').onclick = () => { draft.fields = {...save.fields}; render(); };
+  $('account-difficulty').onchange = event => {
+    const value = Number(event.target.value);
+    if (!event.target.value || value === difficulty.current) delete draft.progression.difficulty;
+    else draft.progression.difficulty = value;
+    updateState();
+  };
+  for (const button of document.querySelectorAll('[data-progression-action]')) button.onclick = () => {
+    const key = button.dataset.progressionAction;
+    draft.progression[key] = !draft.progression[key];
+    updateState(); renderNumbers();
+    document.querySelector(`[data-progression-action="${key}"]`).focus();
+  };
+  $('reset-numbers').onclick = () => { draft.fields = {...save.fields}; draft.progression = {}; render(); };
 }
 
 async function showPreview() {
@@ -467,7 +505,7 @@ async function showPreview() {
   $('dialog-content').innerHTML = `<div class="panel-heading"><h3>保存前预览</h3><button id="close-dialog">关闭</button></div>
     <p class="hint">${esc(save.path)}</p>${preview.changes.length ? `<table><thead><tr><th>修改项</th><th>原值</th><th>新值</th></tr></thead><tbody>${preview.changes.map(c => `<tr><th>${esc(c.label)}</th><td>${esc(c.before)}</td><td>${esc(c.after)}</td></tr>`).join('')}</tbody></table>` : '<p class="empty-state">没有需要保存的变化。</p>'}
     ${preview.warnings.map(w => `<p class="notice">${esc(w)}</p>`).join('')}
-    <p class="hint">保存会备份当前文件，游戏运行或文件发生变化时拒绝写入。发现记录、解锁列表和其他非目标字段保持原文。</p>
+    <p class="hint">保存会备份当前文件，游戏运行或文件发生变化时拒绝写入。未列出的字段保持原文。</p>
     ${boot.readOnly ? '<p class="notice">这是浏览器／只读预览，保存被禁用。</p>' : ''}
     <label class="confirmation"><input type="checkbox" id="confirmed"> 我已核对修改内容，确认写入此存档</label>
     <div class="dialog-actions"><button id="cancel-save">取消</button><button id="confirm-save" class="primary" disabled>确认保存并备份</button></div>`;

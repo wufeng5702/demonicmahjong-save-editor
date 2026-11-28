@@ -23,15 +23,16 @@ type HeldRelic struct {
 }
 
 type Snapshot struct {
-	Path      string            `json:"path"`
-	Hash      string            `json:"hash"`
-	Version   string            `json:"version"`
-	Fields    map[string]string `json:"fields"`
-	Equipped  []int             `json:"equipped"`
-	Warehouse []int             `json:"warehouse"`
-	Relics    []HeldRelic       `json:"relics"`
-	Deck      []DeckCard        `json:"deck"`
-	DeckRows  int               `json:"deckRows"`
+	Path        string              `json:"path"`
+	Hash        string              `json:"hash"`
+	Version     string              `json:"version"`
+	Fields      map[string]string   `json:"fields"`
+	Equipped    []int               `json:"equipped"`
+	Warehouse   []int               `json:"warehouse"`
+	Relics      []HeldRelic         `json:"relics"`
+	Deck        []DeckCard          `json:"deck"`
+	DeckRows    int                 `json:"deckRows"`
+	Progression ProgressionSnapshot `json:"progression"`
 }
 
 type Request struct {
@@ -42,6 +43,7 @@ type Request struct {
 	Warehouse   []int             `json:"warehouse"`
 	Relics      []RelicChoice     `json:"relics"`
 	Deck        *[]DeckValue      `json:"deck,omitempty"`
+	Progression ProgressionEdit   `json:"progression,omitzero"`
 	PreviewHash string            `json:"previewHash"`
 }
 
@@ -160,8 +162,8 @@ func Load(path string) (*Snapshot, error) {
 		return nil, err
 	}
 	d, _ := parse(raw)
-	_, currency := accountCurrency(d)
-	result := &Snapshot{Path: path, Hash: Hash(raw), Version: string(d.values["Version"]), Fields: numberValues(d, currency), Relics: []HeldRelic{}}
+	account, currency := accountCurrency(d)
+	result := &Snapshot{Path: path, Hash: Hash(raw), Version: string(d.values["Version"]), Fields: numberValues(d, currency), Relics: []HeldRelic{}, Progression: readProgression(d, account).summary}
 	result.Equipped, _ = decode[[]int](d.values["AllXcp"])
 	result.Warehouse, _ = decode[[]int](d.values["AllXcpRepository"])
 	relics, _ := decode[[]jsontext.Value](d.values["RelicList"])
@@ -311,8 +313,19 @@ func Build(raw []byte, request Request, catalog *Catalog) ([]byte, *Preview, err
 			changes[key] = value
 		}
 	}
+	accountChanges := map[string]string{}
 	if len(currencyChanges) != 0 {
-		changes[accountDataKey] = string(account.replace(map[string]string{currencyKey: string(currency.replace(currencyChanges))}))
+		accountChanges[currencyKey] = string(currency.replace(currencyChanges))
+	}
+	var progressionChanges []Change
+	if request.Progression != (ProgressionEdit{}) {
+		progressionChanges, err = readProgression(d, account).apply(request.Progression, accountChanges, changes)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	if len(accountChanges) != 0 {
+		changes[accountDataKey] = string(account.replace(accountChanges))
 	}
 	if !bytes.Equal([]byte(marshal(equipped)), []byte(marshal(oldEquipped))) {
 		changes["AllXcp"] = marshal(equipped)
@@ -381,14 +394,16 @@ func Build(raw []byte, request Request, catalog *Catalog) ([]byte, *Preview, err
 	}
 	preview := &Preview{Changes: []Change{}, Warnings: []string{}, SlotDelta: slotChange, Slots: slots, PreviewHash: Hash(updated)}
 	for _, key := range d.order {
-		if _, touched := changes[key]; !touched {
+		if _, touched := changes[key]; !touched || key == talentListKey {
 			continue
 		}
 		if key == accountDataKey {
-			for _, name := range currency.order {
-				if value, changed := currencyChanges[name]; changed {
-					field := currencyPrefix + name
-					preview.Changes = append(preview.Changes, Change{field, labels[field], originalNumbers[field], value})
+			if len(currencyChanges) != 0 {
+				for _, name := range currency.order {
+					if value, changed := currencyChanges[name]; changed {
+						field := currencyPrefix + name
+						preview.Changes = append(preview.Changes, Change{field, labels[field], originalNumbers[field], value})
+					}
 				}
 			}
 			continue
@@ -446,6 +461,7 @@ func Build(raw []byte, request Request, catalog *Catalog) ([]byte, *Preview, err
 		}
 		preview.Changes = append(preview.Changes, Change{key, label, before, value})
 	}
+	preview.Changes = append(preview.Changes, progressionChanges...)
 	if _, changed := changes["RelicList"]; changed {
 		preview.Warnings = append(preview.Warnings, "离线编辑不执行遗物拾取事件，不随机加诅咒、不改牌组、不销毁灵俑。仅联动明确的灵俑槽增减，其他拾取时数值变化不模拟。")
 	}

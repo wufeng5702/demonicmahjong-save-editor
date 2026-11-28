@@ -34,6 +34,17 @@ test('dirty tracking and no-op requests',() => {
   const draft=copy();assert.equal(isDirty(save,draft),false);assert.deepEqual(requestFor(save,draft).fields,{});
   draft.equipped.reverse();assert.equal(isDirty(save,draft),true);
 });
+test('account progression is sent only for staged edits',() => {
+  const draft = copy();
+  draft.progression = {unlockRoles:false,maxTalents:false};
+  assert.equal(requestFor(save,draft).progression,undefined);
+  assert.equal(isDirty(save,draft),false);
+  draft.progression = {difficulty:6,unlockRoles:true,maxTalents:true};
+  assert.deepEqual(requestFor(save,draft).progression,draft.progression);
+  assert.equal(isDirty(save,draft),true);
+  draft.progression = {};
+  assert.equal(isDirty(save,draft),false);
+});
 test('derived items visible by default, search and filters',() => {
   const item={name:'雏凤',en:'ChuFeng',id:98,desc:'成长效果',tags:['鸟','衍生'],rar:'传说',derived:true};
   assert.equal(matches(item,'','',''),true);assert.equal(matches(item,'98','传说','鸟'),true);
