@@ -65,7 +65,9 @@ go run . --preview 127.0.0.1:8787 --save-dir .\save-copies
 - [CI 工作流](../.github/workflows/ci.yml)：分支推送、PR 或手动触发时，在 Windows runner 运行 `wails3 build`，上传 Windows x64 ZIP，产物保留 14 天。
 - [Release 工作流](../.github/workflows/release.yml)：推送 `vx.y.z` 格式的标签后，测试并构建对应版本，打包 Windows x64 ZIP 和 `SHA256SUMS.txt`。发布任务先将附件上传到草稿，成功后发布；已有 Release 不会被覆盖。
 
-CI 和 Release 构建任务使用读取权限，仅 Release 发布任务可写入仓库内容。第三方 Actions 固定到提交 SHA。发行说明使用[固定模板](../.github/release-notes.md)，推送版本标签前先审核发布内容。
+CI 和 Release 构建任务使用读取权限，仅 Release 发布任务可写入仓库内容。第三方 Actions 固定到提交 SHA。
+
+Release 正文取自版本标签的附注。
 
 ## 目录结构
 
