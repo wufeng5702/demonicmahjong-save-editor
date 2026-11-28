@@ -1,0 +1,17 @@
+version: '3'
+
+dev_mode:
+  root_path: .
+  log_level: info
+  debounce: 250
+  ignore:
+    dir: [.git, .agent, bin, dist]
+    watched_extension: ['*.go', '*.mod', '*.sum', '*.html', '*.css', '*.js', '*.png']
+    git_ignore: true
+  executes:
+    - type: primary
+      exit_policy: ignore
+      # go run uses its own executable so Windows never locks a build output.
+      command: [go, run, -buildvcs=false, ., --readonly, --save-dir, .agent/tmp/wails-dev-saves]
+      env:
+        FRONTEND_DEVSERVER_URL: ''

@@ -2,15 +2,19 @@
 
 ## 构建与测试
 
-在 Windows x64 上开发需要 Go 1.27+、Node.js 24+ 和 Microsoft Edge WebView2 Runtime。构建脚本会通过 Go 下载 Wails v3.1.0；前端使用原生 HTML、CSS 和 JavaScript，无需安装 npm 依赖。
+在 Windows x64 上开发需要 Go 1.27+、Node.js 24+、PowerShell 7 和 Microsoft Edge WebView2 Runtime。前端使用原生 HTML、CSS 和 JavaScript，无需安装 npm 依赖。
 
 在仓库根目录执行：
 
 ```powershell
-.\build.ps1
+go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+wails3.exe dev
+wails3.exe build
 ```
 
-脚本执行测试和 `go vet`，再构建 `bin/DemonicMahjongSaveEditor.exe` 并生成 `THIRD_PARTY_NOTICES.txt`。用 `-Run` 在构建后启动应用；用 `-Version` 和 `-OutputDir` 指定窗口中显示的版本与输出目录。
+`dev` 监听 Go 和前端文件，保存后自动重建并重启桌面窗口。开发窗口以只读方式加载 `.agent/tmp/wails-dev-saves/` 中的合成存档或副本。用 `Ctrl+C` 结束预览。
+
+`build` 执行测试和 `go vet`，生成 `bin/DemonicMahjongSaveEditor.exe` 与 `THIRD_PARTY_NOTICES.txt`。例如 `wails3.exe build VERSION=v0.3.0 OUTPUT_DIR=bin/release`。用 `wails3.exe task run` 构建后启动应用。
 
 单独运行检查：
 
@@ -58,7 +62,7 @@ go run . --preview 127.0.0.1:8787 --save-dir .\save-copies
 
 ## CI 与发布
 
-- [CI 工作流](../.github/workflows/ci.yml)：分支推送、PR 或手动触发时，在 Windows runner 运行 `build.ps1`，上传 Windows x64 ZIP，产物保留 14 天。
+- [CI 工作流](../.github/workflows/ci.yml)：分支推送、PR 或手动触发时，在 Windows runner 运行 `wails3 build`，上传 Windows x64 ZIP，产物保留 14 天。
 - [Release 工作流](../.github/workflows/release.yml)：推送 `vx.y.z` 格式的标签后，测试并构建对应版本，打包 Windows x64 ZIP 和 `SHA256SUMS.txt`。发布任务先将附件上传到草稿，成功后发布；已有 Release 不会被覆盖。
 
 CI 和 Release 构建任务使用读取权限，仅 Release 发布任务可写入仓库内容。第三方 Actions 固定到提交 SHA。发行说明使用[固定模板](../.github/release-notes.md)，推送版本标签前先审核发布内容。
@@ -72,4 +76,4 @@ CI 和 Release 构建任务使用读取权限，仅 Release 发布任务可写�
 | `internal/editor/` | 存档解析、编辑校验、备份与写入 |
 | `web/`、`assets/paimian/` | 前端页面与内嵌牌面图 |
 | `tests/` | 前端测试 |
-| `build.ps1` | 执行检查、构建 EXE 和生成许可清单 |
+| `Taskfile.yml`、`build/config.yml` | Windows 构建、验证和自动重启预览 |

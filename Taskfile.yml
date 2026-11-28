@@ -1,0 +1,65 @@
+version: '3'
+
+env:
+  BUILD_VERSION: '{{.VERSION | default "dev"}}'
+  BUILD_OUTPUT_DIR: '{{.OUTPUT_DIR | default "bin"}}'
+
+tasks:
+  build:
+    desc: Test and build the Windows x64 executable and license notices
+    platforms: [windows]
+    env:
+      GOOS: windows
+      GOARCH: amd64
+    cmds:
+      - go test ./... -count=1
+      - node --check web/app.js
+      - node --test tests/model.test.mjs
+      - go vet ./...
+      - silent: true
+        cmd: |
+          pwsh.exe -NoProfile -NonInteractive -Command '
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          $version = $env:BUILD_VERSION
+          if ($version -notmatch "^[0-9A-Za-z][0-9A-Za-z._+-]*$") { throw "Invalid build version: $version" }
+
+          $outputDir = [IO.Path]::GetFullPath($env:BUILD_OUTPUT_DIR)
+          New-Item -ItemType Directory -Path $outputDir -Force | Out-Null
+          $output = Join-Path $outputDir "DemonicMahjongSaveEditor.exe"
+          $resource = Join-Path $PWD "wails_windows_amd64.syso"
+          [IO.File]::Open($resource, [IO.FileMode]::CreateNew).Dispose()
+          try {
+              go run github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0 generate syso -arch amd64 -icon assets/app-icon.ico -manifest assets/app.manifest -out $resource
+              go build -trimpath -tags production -ldflags "-s -w -H windowsgui -X main.version=$version" -o $output .
+          } finally {
+              Remove-Item -LiteralPath $resource -Force
+          }
+
+          # Include licenses of linked modules only.
+          $modules = go list -deps -tags production -f "{{ `{{if .Module}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}{{end}}` }}" .
+          $ownModule = go list -m
+          $goroot = go env GOROOT
+          $notices = [Collections.Generic.List[string]]::new()
+          $notices.Add("Go standard library")
+          $notices.Add((Get-Content -LiteralPath (Join-Path $goroot "LICENSE") -Raw))
+          foreach ($module in ($modules | Where-Object { $_ } | Sort-Object -Unique)) {
+              $parts = $module -split "\|", 3
+              if ($parts[0] -eq $ownModule) { continue }
+              $licenses = Get-ChildItem -LiteralPath $parts[2] -File | Where-Object { $_.Name -match "^(LICENSE|COPYING|NOTICE)([._-].*)?$" }
+              if (-not $licenses) { throw "Dependency license missing: $($parts[0])" }
+              $notices.Add("$($parts[0]) $($parts[1])")
+              foreach ($license in $licenses) {
+                  $notices.Add((Get-Content -LiteralPath $license.FullName -Raw))
+              }
+          }
+          [IO.File]::WriteAllText((Join-Path $outputDir "THIRD_PARTY_NOTICES.txt"), ($notices -join "`n`n"), [Text.UTF8Encoding]::new($false))
+          Write-Output "Built: $output"
+          '
+
+  run:
+    desc: Build and launch the Windows executable
+    platforms: [windows]
+    cmds:
+      - task: build
+      - pwsh.exe -NoProfile -NonInteractive -Command 'Start-Process -FilePath (Join-Path $env:BUILD_OUTPUT_DIR "DemonicMahjongSaveEditor.exe")'

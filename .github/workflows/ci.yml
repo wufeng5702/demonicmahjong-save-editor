@@ -35,7 +35,7 @@ jobs:
         run: |
           $version = "dev-$($env:GITHUB_SHA.Substring(0, 7))"
           if ($env:GITHUB_REF_TYPE -eq 'tag') { $version = $env:GITHUB_REF_NAME }
-          .\build.ps1 -Version $version
+          go run github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0 build "VERSION=$version"
       - name: Package Windows executable
         run: |
           New-Item -ItemType Directory -Path dist -Force | Out-Null
