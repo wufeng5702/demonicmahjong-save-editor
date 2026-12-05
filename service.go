@@ -120,8 +120,9 @@ func (s *Service) Preview(request editor.Request) (*editor.Preview, error) {
 }
 
 type SaveResult struct {
-	Backup string           `json:"backup"`
-	Save   *editor.Snapshot `json:"save"`
+	Backup        string           `json:"backup"`
+	Save          *editor.Snapshot `json:"save"`
+	BackupWarning string           `json:"backupWarning,omitempty"`
 }
 
 func (s *Service) Save(request editor.Request) (*SaveResult, error) {
@@ -145,8 +146,21 @@ func (s *Service) Save(request editor.Request) (*SaveResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	return finishWrite(path, backup)
+}
+
+func finishWrite(path, backup string) (*SaveResult, error) {
 	loaded, err := editor.Load(path)
-	return &SaveResult{backup, loaded}, err
+	if err != nil {
+		return nil, err
+	}
+	result := &SaveResult{Backup: backup, Save: loaded}
+	if backup != "" {
+		if err := editor.RotateBackups(path, backup); err != nil {
+			result.BackupWarning = "备份轮转未完成：" + err.Error()
+		}
+	}
+	return result, nil
 }
 
 func (s *Service) Backups(path string) ([]string, error) {
@@ -160,6 +174,29 @@ func (s *Service) Backups(path string) ([]string, error) {
 		files = []string{}
 	}
 	return files, err
+}
+
+func (s *Service) PreviewBackupCleanup(path string) (*editor.BackupCleanupPlan, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	path, _, err := editor.Read(path)
+	if err != nil {
+		return nil, err
+	}
+	return editor.PlanBackupCleanup(path)
+}
+
+func (s *Service) CleanBackups(path, previewHash string) (*editor.BackupCleanupResult, error) {
+	if s.readOnly {
+		return nil, fmt.Errorf("只读模式不能清理备份")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	path, _, err := editor.Read(path)
+	if err != nil {
+		return nil, err
+	}
+	return editor.CleanBackups(path, previewHash)
 }
 
 func (s *Service) Restore(path, hash, backup string) (*SaveResult, error) {
@@ -189,8 +226,7 @@ func (s *Service) Restore(path, hash, backup string) (*SaveResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	loaded, err := editor.Load(path)
-	return &SaveResult{newBackup, loaded}, err
+	return finishWrite(path, newBackup)
 }
 
 func (s *Service) detectSaves() []string {

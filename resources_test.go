@@ -55,4 +55,7 @@ func TestReadOnlyServiceRefusesWrites(t *testing.T) {
 	if _, err := s.Restore("", "", ""); err == nil {
 		t.Fatal("readonly restore accepted")
 	}
+	if _, err := s.CleanBackups("", ""); err == nil {
+		t.Fatal("readonly cleanup accepted")
+	}
 }

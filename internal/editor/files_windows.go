@@ -117,7 +117,7 @@ func writeBackup(path string, original []byte) (string, error) {
 	if _, err := rand.Read(suffix[:]); err != nil {
 		return "", err
 	}
-	backup := path + ".save-editor." + time.Now().Format("20060102_150405") + "_" + hex.EncodeToString(suffix[:]) + ".bak"
+	backup := path + backupInfix + time.Now().Format(backupTimestamp) + "_" + hex.EncodeToString(suffix[:]) + ".bak"
 	b, err := os.OpenFile(backup, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return "", err
@@ -126,10 +126,12 @@ func writeBackup(path string, original []byte) (string, error) {
 	syncErr := b.Sync()
 	closeErr := b.Close()
 	if writeErr != nil || syncErr != nil || closeErr != nil {
+		_ = os.Remove(backup)
 		return "", fmt.Errorf("备份失败，未修改存档")
 	}
 	verify, err := os.ReadFile(backup)
 	if err != nil || !bytes.Equal(verify, original) {
+		_ = os.Remove(backup)
 		return "", fmt.Errorf("备份校验失败，未修改存档")
 	}
 	return backup, nil

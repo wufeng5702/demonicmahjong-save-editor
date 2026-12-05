@@ -512,24 +512,65 @@ async function showPreview() {
   $('close-dialog').onclick = $('cancel-save').onclick = () => $('dialog').close();
   $('confirmed').onchange = () => { $('confirm-save').disabled = boot.readOnly || !preview.changes.length || !$('confirmed').checked; };
   $('confirm-save').onclick = () => action(async () => {
-    const result = await call('Save',pending);
-    $('dialog').close(); adopt(result.save);
-    toast(`保存成功。备份：${result.backup}`,false);
+    adoptWrite(await call('Save',pending), '保存成功。备份');
   });
   $('dialog').showModal();
 }
 
+function adoptWrite(result, label) {
+  $('dialog').close(); adopt(result.save);
+  const message = result.backup ? `${label}：${result.backup}` : '存档内容未变化。';
+  toast(result.backupWarning ? `${message}；${result.backupWarning}` : message, !!result.backupWarning);
+}
+
 async function showBackups() {
   if (!save) throw new Error('请先加载存档');
-  const paths = await call('Backups',save.path);
-  $('dialog-content').innerHTML = `<div class="panel-heading"><h3>恢复备份</h3><button id="close-dialog">关闭</button></div><p class="notice">恢复会整份覆盖此存档（包括其他字段），并先备份当前文件。只显示本修改器创建的备份。</p><select id="backup-choice" aria-label="备份文件">${paths.map(p => `<option value="${esc(p)}">${esc(p.split(/[\\/]/).pop())}</option>`).join('')}</select><p class="hint">${paths.length ? '选择备份并确认。界面中未保存的修改会被丢弃。' : '目前还没有由本修改器生成的备份。'}</p><label class="confirmation"><input type="checkbox" id="restore-confirmed"> 确认整份恢复当前存档</label><div class="dialog-actions"><button id="restore" class="primary" disabled>恢复并备份当前文件</button></div>`;
+  const path = save.path;
+  const paths = await call('Backups',path);
+  $('dialog-content').innerHTML = `<div class="panel-heading"><h3>备份恢复</h3><button id="close-dialog">关闭</button></div>
+    <p class="notice">恢复会整份覆盖此存档（包括其他字段），并先备份当前文件。只显示本修改器创建的备份。</p>
+    <select id="backup-choice" aria-label="备份文件">${paths.map(p => `<option value="${esc(p)}">${esc(p.split(/[\\/]/).pop())}</option>`).join('')}</select>
+    <p class="hint">${paths.length ? '选择备份并确认。界面中未保存的修改会被丢弃。' : '目前还没有由本修改器生成的备份。'}</p>
+    <label class="confirmation"><input type="checkbox" id="restore-confirmed"> 确认整份恢复当前存档</label>
+    <div class="dialog-actions">${boot.readOnly ? '' : '<button id="preview-backup-cleanup">清理旧备份</button>'}<button id="restore" class="primary" disabled>恢复并备份当前文件</button></div>`;
   $('close-dialog').onclick = () => $('dialog').close();
+  if ($('preview-backup-cleanup')) $('preview-backup-cleanup').onclick = () => action(() => showBackupCleanup(path));
   $('restore-confirmed').onchange = () => { $('restore').disabled = boot.readOnly || !paths.length || !$('restore-confirmed').checked; };
   $('restore').onclick = () => action(async () => {
-    const result = await call('Restore',save.path,save.hash,$('backup-choice').value);
-    $('dialog').close(); adopt(result.save); toast(`已恢复。恢复前备份：${result.backup}`,false);
+    adoptWrite(await call('Restore',path,save.hash,$('backup-choice').value), '已恢复。恢复前备份');
   });
-  $('dialog').showModal();
+  if (!$('dialog').open) $('dialog').showModal();
+}
+
+async function showBackupCleanup(path) {
+  const plan = await call('PreviewBackupCleanup',path);
+  const count = plan.files.length;
+  const size = bytes => `${bytes.toLocaleString('zh-CN')} 字节`;
+  $('dialog-content').innerHTML = `<div class="panel-heading"><h3>清理旧备份</h3><button id="close-dialog">关闭</button></div>
+    <p class="hint">${esc(path)}</p>
+    <p class="notice">当前存档保留最近 ${plan.keep} 份。清理范围还包括同目录的 Game.json 旧备份。</p>
+    ${count ? `<p class="hint">将删除 ${count} 份备份，可释放 ${size(plan.totalBytes)}。</p>
+      <div class="backup-cleanup-list"><table><thead><tr><th>备份文件</th><th>备份日期</th><th>大小</th></tr></thead><tbody>${plan.files.map(file => `<tr><td>${esc(file.name)}</td><td>${esc(new Date(file.date).toLocaleString('zh-CN'))}</td><td>${size(file.size)}</td></tr>`).join('')}</tbody></table></div>
+      <label class="confirmation"><input type="checkbox" id="cleanup-confirmed"> 确认删除上列备份</label>` : '<p class="empty-state">没有需要清理的备份。</p>'}
+    <p id="cleanup-error" class="notice" role="alert" hidden></p>
+    <div class="dialog-actions"><button id="cleanup-back">返回备份恢复</button>${count ? '<button id="confirm-backup-cleanup" class="danger" disabled>删除列出的备份</button>' : ''}</div>`;
+  $('close-dialog').onclick = () => $('dialog').close();
+  $('cleanup-back').onclick = () => action(showBackups);
+  if (!count) return;
+  const check = $('cleanup-confirmed'), confirm = $('confirm-backup-cleanup');
+  check.onchange = () => { confirm.disabled = !check.checked; };
+  confirm.onclick = () => action(async () => {
+    check.disabled = confirm.disabled = true;
+    try {
+      const result = await call('CleanBackups',path,plan.previewHash);
+      const message = `已删除 ${result.removed} 份备份。`;
+      if (result.warning) throw new Error(message + result.warning);
+      $('dialog').close(); toast(message,false);
+    } catch (error) {
+      $('cleanup-error').textContent = error.message || String(error);
+      $('cleanup-error').hidden = false;
+    }
+  });
 }
 
 async function loadPath(path = $('path').value, syncGame = false) {

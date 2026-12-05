@@ -2,10 +2,14 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/wufeng5702/demonicmahjong-save-editor/internal/editor"
 )
 
 const switchSlotFixture = `{"Version":9,"Coin":100.0,"Hp":3,"HpMax":3,"AccHpLost":0,
@@ -104,4 +108,51 @@ func TestSwitchSaveWithMissingSlotDoesNotChangeGame(t *testing.T) {
 	if got, err := os.ReadFile(game); err != nil || !bytes.Equal(got, original) {
 		t.Fatalf("Game.json changed despite the missing slot: %q (%v)", got, err)
 	}
+}
+
+func TestFinishWriteOnlyRotatesAfterSuccessfulChange(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "Slot0.json")
+	original := []byte(switchSlotFixture)
+	updated := bytes.Replace(original, []byte(`"Coin":100.0`), []byte(`"Coin":200.0`), 1)
+	if err := os.WriteFile(path, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2026, 11, 25, 12, 0, 0, 0, time.Local)
+	for i := range 20 {
+		name := fmt.Sprintf("%s.save-editor.%s_%08x.bak", path, start.Add(time.Duration(i)*time.Second).Format("20060102_150405.000000000"), i)
+		if err := os.WriteFile(name, original, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checks := 0
+	_, err := editor.AtomicSave(path, editor.Hash(original), updated, func() (bool, error) { checks++; return checks > 1, nil })
+	if err == nil {
+		t.Fatal("write unexpectedly succeeded after the game started")
+	}
+	assertCount := func(want int) {
+		t.Helper()
+		paths, err := (&Service{}).Backups(path)
+		if err != nil || len(paths) != want {
+			t.Fatalf("expected %d backups, got %d (%v)", want, len(paths), err)
+		}
+	}
+	assertCount(21) // Preserve the recovery point from the aborted write.
+	closed := func() (bool, error) { return false, nil }
+	backup, err := editor.AtomicSave(path, editor.Hash(original), original, closed)
+	if err != nil || backup != "" {
+		t.Fatalf("no-op write created a backup: %q (%v)", backup, err)
+	}
+	if _, err := finishWrite(path, backup); err != nil {
+		t.Fatal(err)
+	}
+	assertCount(21)
+	backup, err = editor.AtomicSave(path, editor.Hash(original), updated, closed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := finishWrite(path, backup)
+	if err != nil || result.BackupWarning != "" || result.Save.Fields["Coin"] != "200.0" {
+		t.Fatalf("save/rotation failed: %+v (%v)", result, err)
+	}
+	assertCount(20)
 }

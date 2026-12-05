@@ -121,6 +121,8 @@
 .editor-app .number-field input { font-size: 18px; padding: 6px 10px; }
 .editor-app .number-field small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .editor-app #reset-numbers { align-self: flex-start; flex-shrink: 0; }
+.editor-app .backup-cleanup-list { max-height: min(40vh, 360px); overflow: auto; }
+.editor-app .backup-cleanup-list table { margin-top: 0; }
 .editor-app .deck-workspace { flex:1;min-height:0;display:grid;grid-template-columns:minmax(610px,1.5fr) minmax(390px,1fr);gap:12px;overflow:hidden; }
 .editor-app .deck-workspace>.panel { min-height:0;padding:12px;overflow:auto; }
 .editor-app .deck-pool { display:flex;flex-direction:column; }
