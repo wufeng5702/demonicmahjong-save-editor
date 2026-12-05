@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -66,6 +67,39 @@ func (s *Service) Bootstrap() (*Bootstrap, error) {
 }
 
 func (s *Service) Load(path string) (*editor.Snapshot, error) { return editor.Load(path) }
+
+type SwitchSaveResult struct {
+	Save        *editor.Snapshot `json:"save"`
+	GameSlot    *int             `json:"gameSlot,omitempty"`
+	SyncWarning string           `json:"syncWarning,omitempty"`
+}
+
+func (s *Service) SwitchSave(path string) (*SwitchSaveResult, error) {
+	return s.switchSave(path, editor.GameRunning)
+}
+
+func (s *Service) switchSave(path string, checkGame func() (bool, error)) (*SwitchSaveResult, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	snapshot, err := s.Load(path)
+	if err != nil {
+		return nil, err
+	}
+	result := &SwitchSaveResult{Save: snapshot}
+	index, ok := editor.GameSlotIndex(snapshot.Path)
+	if s.readOnly || !ok || !slices.ContainsFunc(s.detectSaves(), func(candidate string) bool {
+		absolute, err := filepath.Abs(candidate)
+		return err == nil && strings.EqualFold(absolute, snapshot.Path)
+	}) {
+		return result, nil
+	}
+	if err = editor.SyncGameSlot(snapshot.Path, checkGame); err != nil {
+		result.SyncWarning = err.Error()
+	} else {
+		result.GameSlot = &index
+	}
+	return result, nil
+}
 
 func (s *Service) ChooseSave() (string, error) {
 	if s.app == nil {

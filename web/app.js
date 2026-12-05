@@ -532,14 +532,21 @@ async function showBackups() {
   $('dialog').showModal();
 }
 
-async function loadPath(path = $('path').value) {
+async function loadPath(path = $('path').value, syncGame = false) {
   if (save && isDirty(save,draft) && !confirm('切换或重新加载会丢弃界面中未保存的修改，是否继续？')) {
     $('path').value = save.path;
     $('path').title = save.path;
     return;
   }
   try {
-    adopt(await call('Load',path));
+    if (syncGame && !boot.readOnly) {
+      const result = await call('SwitchSave',path);
+      adopt(result.save);
+      if (result.syncWarning) toast(`游戏槽位未同步：${result.syncWarning}`);
+      else if (result.gameSlot != null) toast(`已同步游戏槽位，下次启动使用 ${result.gameSlot+1} 号存档。`,false);
+    } else {
+      adopt(await call('Load',path));
+    }
   } catch (error) {
     if (save) { $('path').value = save.path; $('path').title = save.path; }
     throw error;
@@ -548,9 +555,9 @@ async function loadPath(path = $('path').value) {
 
 document.querySelectorAll('[data-tab]').forEach(button => { button.onclick = () => { tab = button.dataset.tab; search = ''; rarity = ''; tag = ''; selectedEquipped.clear(); selectedWarehouse.clear(); selectedRelics.clear(); selectedCandidates.clear(); selectedDeck.clear(); deckEdit = null; render(); }; });
 $('load').onclick = () => action(loadPath);
-$('path').onchange = () => action(loadPath);
+$('path').onchange = () => action(() => loadPath($('path').value,true));
 $('choose').onclick = () => action(async () => {
-  const path = await call('ChooseSave'); if (path) await loadPath(path);
+  const path = await call('ChooseSave'); if (path) await loadPath(path,true);
 });
 $('preview').onclick = $('save').onclick = () => action(showPreview);
 $('backups').onclick = () => action(showBackups);
@@ -575,7 +582,7 @@ await action(async () => {
   $('choose').disabled = browserPreview;
   if (browserPreview) $('choose').title = '手动选择文件请使用桌面版；预览只显示已检测到的存档';
   if (boot.readOnly || boot.running) {
-    $('status').textContent = boot.readOnly ? '只读预览模式：可以模拟编辑与查看差异，但不能保存或恢复存档。' : '检测到游戏正在运行：可以读取和预览，必须退出游戏后才能保存。';
+    $('status').textContent = boot.readOnly ? '只读预览模式：可以模拟编辑与查看差异，不同步游戏槽位，也不写入存档。' : '检测到游戏正在运行：退出游戏后才能同步槽位、保存或恢复。';
     $('status').hidden = false;
   }
   if (savePaths.length) await loadPath();

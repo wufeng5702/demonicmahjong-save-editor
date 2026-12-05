@@ -130,7 +130,7 @@ func relicID(raw jsontext.Value) (int, error) {
 	return id, nil
 }
 
-func Read(path string) (string, []byte, error) {
+func readJSONFile(path string) (string, []byte, error) {
 	path, err := filepath.Abs(path)
 	if err != nil || strings.ToLower(filepath.Ext(path)) != ".json" {
 		return "", nil, fmt.Errorf("请选择 .json 存档文件")
@@ -143,6 +143,11 @@ func Read(path string) (string, []byte, error) {
 		return "", nil, fmt.Errorf("存档不是普通文件，或超过 16 MB")
 	}
 	raw, err := os.ReadFile(path)
+	return path, raw, err
+}
+
+func Read(path string) (string, []byte, error) {
+	path, raw, err := readJSONFile(path)
 	if err != nil {
 		return "", nil, err
 	}
