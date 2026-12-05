@@ -42,7 +42,7 @@ func SyncGameSlot(slotPath string, checkGame func() (bool, error)) error {
 		return err
 	}
 	updated := doc.replace(map[string]string{gameSlotKey: strconv.Itoa(index)})
-	_, err = replaceWithBackup(path, Hash(raw), updated, checkGame, validateGameSlot)
+	_, err = atomicWrite(path, Hash(raw), updated, checkGame, validateGameSlot, false)
 	return err
 }
 

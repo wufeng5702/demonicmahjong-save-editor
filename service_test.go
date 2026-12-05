@@ -19,13 +19,14 @@ func TestSwitchSaveSyncsOnlyTheDetectedGameSlot(t *testing.T) {
 	firstSlot := filepath.Join(dir, "Slot0.json")
 	externalSlot := filepath.Join(externalDir, "Slot1.json")
 	externalGame := filepath.Join(externalDir, "Game.json")
+	historicalBackup := game + ".save-editor.20261128_123456_abcdef01.bak"
 	original := []byte("\xef\xbb\xbf{\r\n  \"SaverSlotIndex\" : 0,\r\n  \"Language\":\"简体中文\", \"future\":79228162514264337593543950335.0,\r\n  \"nested\":{\"SaverSlotIndex\":0}\r\n}\r\n")
 	for _, path := range []string{slot, firstSlot, externalSlot} {
 		if err := os.WriteFile(path, []byte(switchSlotFixture), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, path := range []string{game, externalGame} {
+	for _, path := range []string{game, externalGame, historicalBackup} {
 		if err := os.WriteFile(path, original, 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -75,8 +76,8 @@ func TestSwitchSaveSyncsOnlyTheDetectedGameSlot(t *testing.T) {
 		assertBytes(game, want)
 	}
 	backups, err := filepath.Glob(game + ".save-editor.*.bak")
-	if err != nil || len(backups) != 1 {
-		t.Fatalf("expected one Game.json backup after syncing twice: %v (%v)", backups, err)
+	if err != nil || len(backups) != 1 || backups[0] != historicalBackup {
+		t.Fatalf("slot sync should leave only the historical backup: %v (%v)", backups, err)
 	}
 	assertBytes(backups[0], original)
 	assertBytes(slot, []byte(switchSlotFixture))

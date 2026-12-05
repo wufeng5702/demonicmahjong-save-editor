@@ -38,10 +38,10 @@ func GameRunning() (bool, error) {
 
 // AtomicSave backs up exact bytes and checks for game/cloud changes before replacement.
 func AtomicSave(path, expectedHash string, updated []byte, checkGame func() (bool, error)) (string, error) {
-	return replaceWithBackup(path, expectedHash, updated, checkGame, validate)
+	return atomicWrite(path, expectedHash, updated, checkGame, validate, true)
 }
 
-func replaceWithBackup(path, expectedHash string, updated []byte, checkGame func() (bool, error), validateFile func(*document) error) (string, error) {
+func atomicWrite(path, expectedHash string, updated []byte, checkGame func() (bool, error), validateFile func(*document) error, withBackup bool) (string, error) {
 	guard := func() error {
 		running, err := checkGame()
 		if err != nil {
@@ -72,8 +72,49 @@ func replaceWithBackup(path, expectedHash string, updated []byte, checkGame func
 	if bytes.Equal(original, updated) {
 		return "", nil
 	}
+	var backup string
+	if withBackup {
+		backup, err = writeBackup(path, original)
+		if err != nil {
+			return "", err
+		}
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(f.Name())
+	_, writeErr := f.Write(updated)
+	syncErr := f.Sync()
+	closeErr := f.Close()
+	if writeErr != nil || syncErr != nil || closeErr != nil {
+		return "", fmt.Errorf("临时文件写入失败，未修改存档")
+	}
+	if err = guard(); err != nil {
+		return "", err
+	}
+	latest, err := os.ReadFile(path)
+	if err != nil || Hash(latest) != expectedHash {
+		return "", fmt.Errorf("写入前存档发生变化，已取消保存")
+	}
+	from, _ := windows.UTF16PtrFromString(f.Name())
+	to, _ := windows.UTF16PtrFromString(path)
+	if err = windows.MoveFileEx(from, to, windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH); err != nil {
+		return "", err
+	}
+	verify, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(verify, updated) {
+		if backup != "" {
+			return "", fmt.Errorf("写入校验失败，备份位于 %s", backup)
+		}
+		return "", fmt.Errorf("写入校验失败：%s", path)
+	}
+	return backup, nil
+}
+
+func writeBackup(path string, original []byte) (string, error) {
 	var suffix [4]byte
-	if _, err = rand.Read(suffix[:]); err != nil {
+	if _, err := rand.Read(suffix[:]); err != nil {
 		return "", err
 	}
 	backup := path + ".save-editor." + time.Now().Format("20060102_150405") + "_" + hex.EncodeToString(suffix[:]) + ".bak"
@@ -90,33 +131,6 @@ func replaceWithBackup(path, expectedHash string, updated []byte, checkGame func
 	verify, err := os.ReadFile(backup)
 	if err != nil || !bytes.Equal(verify, original) {
 		return "", fmt.Errorf("备份校验失败，未修改存档")
-	}
-	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
-	if err != nil {
-		return "", err
-	}
-	defer os.Remove(f.Name())
-	_, writeErr = f.Write(updated)
-	syncErr = f.Sync()
-	closeErr = f.Close()
-	if writeErr != nil || syncErr != nil || closeErr != nil {
-		return "", fmt.Errorf("临时文件写入失败，未修改存档")
-	}
-	if err = guard(); err != nil {
-		return "", err
-	}
-	latest, err := os.ReadFile(path)
-	if err != nil || Hash(latest) != expectedHash {
-		return "", fmt.Errorf("写入前存档发生变化，已取消保存")
-	}
-	from, _ := windows.UTF16PtrFromString(f.Name())
-	to, _ := windows.UTF16PtrFromString(path)
-	if err = windows.MoveFileEx(from, to, windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH); err != nil {
-		return "", err
-	}
-	verify, err = os.ReadFile(path)
-	if err != nil || !bytes.Equal(verify, updated) {
-		return "", fmt.Errorf("写入校验失败，备份位于 %s", backup)
 	}
 	return backup, nil
 }
