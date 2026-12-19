@@ -31,6 +31,9 @@ func main() {
 	preview := flag.String("preview", "", "只读浏览器预览地址，例如 127.0.0.1:8787")
 	readOnly := flag.Bool("readonly", false, "禁止保存与恢复备份")
 	flag.Parse()
+	if *preview == "" {
+		ensureWebView2()
+	}
 	client := resourceClient()
 	cacheRoot, err := os.UserCacheDir()
 	if err != nil {
