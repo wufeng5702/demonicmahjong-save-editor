@@ -132,6 +132,8 @@ test('slot labels include account, slot number and complete path',() => {
   assert.equal(saveLabel(b),`222 · 1号存档 · ${b}`);
   assert.equal(saveLabel('C:/copies/Slot0 copy.json'),'外部文件 · Slot0 copy.json · C:/copies/Slot0 copy.json');
   assert.equal(saveLabel('C:\\copies\\Slot2.json'),'外部文件 · 3号存档 · C:\\copies\\Slot2.json');
+  assert.equal(saveLabel('C:/game.db?slot=0'),'Epic · 1号存档 · C:/game.db?slot=0');
+  assert.equal(saveLabel('C:/game.db?account=ABC&slot=1'),'账号 ABC · 2号存档 · C:/game.db?account=ABC&slot=1');
 });
 test('display slots 1/2/3 keep filenames Slot0/1/2 unchanged',() => {
   for (const index of [0,1,2]) {

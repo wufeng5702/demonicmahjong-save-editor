@@ -32,6 +32,7 @@ type BackupFile struct {
 }
 
 func listBackups(path string) ([]BackupFile, error) {
+	path = BackupBase(path)
 	dir := filepath.Dir(path)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -116,6 +117,8 @@ type BackupCleanupPlan struct {
 }
 
 func PlanBackupCleanup(path string) (*BackupCleanupPlan, error) {
+	display := path
+	path = BackupBase(path)
 	backups, err := listBackups(path)
 	if err != nil {
 		return nil, err
@@ -130,7 +133,7 @@ func PlanBackupCleanup(path string) (*BackupCleanupPlan, error) {
 	}
 	plan := &BackupCleanupPlan{Files: files, Keep: backupLimit}
 	var confirmation strings.Builder
-	fmt.Fprintf(&confirmation, "%q\n", path)
+	fmt.Fprintf(&confirmation, "%q\n", display)
 	for _, file := range files {
 		plan.TotalBytes += file.Size
 		fmt.Fprintf(&confirmation, "%q %d %d\n", file.Name, file.Size, file.info.ModTime().UnixNano())

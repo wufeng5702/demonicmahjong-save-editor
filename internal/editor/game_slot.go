@@ -14,6 +14,9 @@ const gameSlotKey = "SaverSlotIndex"
 var gameSlotName = regexp.MustCompile(`(?i)^Slot([0-2])\.json$`)
 
 func GameSlotIndex(path string) (int, bool) {
+	if source, ok, err := parseDBPath(path); ok && err == nil && source.Selected {
+		return source.Slot, true
+	}
 	match := gameSlotName.FindStringSubmatch(filepath.Base(path))
 	if match == nil {
 		return 0, false
@@ -21,8 +24,15 @@ func GameSlotIndex(path string) (int, bool) {
 	return int(match[1][0] - '0'), true
 }
 
-// SyncGameSlot writes the selected slot number to its sibling Game.json.
+// SyncGameSlot writes the selected slot number to its sibling Game.json or
+// to the config row of the Epic database.
 func SyncGameSlot(slotPath string, checkGame func() (bool, error)) error {
+	if source, ok, err := parseDBPath(slotPath); ok {
+		if err != nil {
+			return err
+		}
+		return syncDBSlot(source, checkGame)
+	}
 	index, ok := GameSlotIndex(slotPath)
 	if !ok {
 		return fmt.Errorf("只能同步 Slot0.json 至 Slot2.json")

@@ -147,6 +147,12 @@ func readJSONFile(path string) (string, []byte, error) {
 }
 
 func Read(path string) (string, []byte, error) {
+	if source, ok, err := parseDBPath(path); ok {
+		if err != nil {
+			return "", nil, err
+		}
+		return readDB(source)
+	}
 	path, raw, err := readJSONFile(path)
 	if err != nil {
 		return "", nil, err
@@ -192,7 +198,7 @@ func counts(ids []int) map[int]int {
 
 func Build(raw []byte, request Request, catalog *Catalog) ([]byte, *Preview, error) {
 	if request.Hash != Hash(raw) {
-		return nil, nil, fmt.Errorf("存档已被游戏、Steam 或其他窗口修改，请重新加载")
+		return nil, nil, fmt.Errorf("存档已被游戏、云同步或其他窗口修改，请重新加载")
 	}
 	d, err := parse(raw)
 	if err != nil {

@@ -38,6 +38,12 @@ func GameRunning() (bool, error) {
 
 // AtomicSave backs up exact bytes and checks for game/cloud changes before replacement.
 func AtomicSave(path, expectedHash string, updated []byte, checkGame func() (bool, error)) (string, error) {
+	if source, ok, err := parseDBPath(path); ok {
+		if err != nil {
+			return "", err
+		}
+		return saveDB(source, expectedHash, updated, checkGame)
+	}
 	return atomicWrite(path, expectedHash, updated, checkGame, validate, true)
 }
 

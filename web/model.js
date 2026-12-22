@@ -64,7 +64,13 @@ export function isDirty(save, draft) {
 }
 
 export function saveLabel(path) {
-  const name = path.split(/[\\/]/).pop();
+  const [file, query] = path.split('?');
+  const name = file.split(/[\\/]/).pop();
+  const params = new URLSearchParams(query || '');
+  if (/\.db$/i.test(name) && params.has('slot')) {
+    const account = params.get('account');
+    return `${account ? `账号 ${account}` : 'Epic'} · ${Number(params.get('slot')) + 1}号存档 · ${path}`;
+  }
   const match = /^Slot(\d+)\.json$/i.exec(name);
   const account = /[\\/]userdata[\\/](\d+)[\\/]3444020[\\/]/i.exec(path);
   const slot = match ? `${Number(match[1]) + 1}号存档` : name;

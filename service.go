@@ -105,7 +105,7 @@ func (s *Service) ChooseSave() (string, error) {
 	if s.app == nil {
 		return "", fmt.Errorf("浏览器预览模式请直接输入文件路径")
 	}
-	return s.app.Dialog.OpenFile().SetTitle("选择《我在地府打麻将》存档").AddFilter("JSON 存档", "*.json").PromptForSingleSelection()
+	return s.app.Dialog.OpenFile().SetTitle("选择《我在地府打麻将》存档").AddFilter("JSON 存档", "*.json").AddFilter("Epic 存档", "*.db").PromptForSingleSelection()
 }
 
 func (s *Service) Preview(request editor.Request) (*editor.Preview, error) {
@@ -168,7 +168,7 @@ func (s *Service) Backups(path string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	files, err := filepath.Glob(path + ".save-editor.*.bak")
+	files, err := filepath.Glob(editor.BackupBase(path) + ".save-editor.*.bak")
 	sort.Sort(sort.Reverse(sort.StringSlice(files)))
 	if files == nil {
 		files = []string{}
@@ -210,8 +210,9 @@ func (s *Service) Restore(path, hash, backup string) (*SaveResult, error) {
 		return nil, err
 	}
 	backup, err = filepath.Abs(backup)
-	if err != nil || !strings.EqualFold(filepath.Dir(backup), filepath.Dir(path)) ||
-		!strings.HasPrefix(strings.ToLower(filepath.Base(backup)), strings.ToLower(filepath.Base(path)+".save-editor.")) || filepath.Ext(backup) != ".bak" {
+	base := editor.BackupBase(path)
+	if err != nil || !strings.EqualFold(filepath.Dir(backup), filepath.Dir(base)) ||
+		!strings.HasPrefix(strings.ToLower(filepath.Base(backup)), strings.ToLower(filepath.Base(base)+".save-editor.")) || filepath.Ext(backup) != ".bak" {
 		return nil, fmt.Errorf("只能恢复当前存档由本修改器创建的备份")
 	}
 	info, err := os.Stat(backup)
@@ -233,9 +234,9 @@ func (s *Service) detectSaves() []string {
 	if s.saveDir != "" {
 		paths, _ := filepath.Glob(filepath.Join(s.saveDir, "Slot*.json"))
 		if paths == nil {
-			return []string{}
+			paths = []string{}
 		}
-		return paths
+		return append(paths, databaseSaves(filepath.Join(s.saveDir, "game.db"))...)
 	}
 	roots := []string{}
 	for _, entry := range []struct {
@@ -263,17 +264,46 @@ func (s *Service) detectSaves() []string {
 	}
 	seen := map[string]bool{}
 	result := []string{}
+	add := func(path string) {
+		path, _ = filepath.Abs(path)
+		if !seen[strings.ToLower(path)] {
+			result = append(result, path)
+			seen[strings.ToLower(path)] = true
+		}
+	}
 	pattern := regexp.MustCompile(`^Slot\d+\.json$`)
 	for _, root := range roots {
 		paths, _ := filepath.Glob(filepath.Join(root, "userdata", "*", "3444020", "remote", "Slot*.json"))
 		for _, path := range paths {
-			path, _ = filepath.Abs(path)
-			if pattern.MatchString(filepath.Base(path)) && !seen[strings.ToLower(path)] {
-				result = append(result, path)
-				seen[strings.ToLower(path)] = true
+			if pattern.MatchString(filepath.Base(path)) {
+				add(path)
 			}
 		}
 	}
+	for _, path := range databaseSaves(epicSavePath()) {
+		add(path)
+	}
 	sort.Strings(result)
+	return result
+}
+
+// epicSavePath derives the Unity persistent-data path instead of hardcoding a user profile.
+func epicSavePath() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, "AppData", "LocalLow", "Boxed Lightning Games", "Demonic Mahjong", "game.db")
+}
+
+func databaseSaves(path string) []string {
+	saves, err := editor.DBSaves(path)
+	if err != nil {
+		return nil
+	}
+	result := make([]string, 0, len(saves))
+	for _, save := range saves {
+		result = append(result, editor.DBLocator(path, save.Slot, save.Account))
+	}
 	return result
 }
