@@ -36,6 +36,43 @@ func TestOnlineCatalogKeepsLastValidCache(t *testing.T) {
 	}
 }
 
+func TestLocalCatalogUsesCacheThenBundledFile(t *testing.T) {
+	valid := []byte(`{"data":{"lingyong":[{"id":1,"name":"娃娃","src":"shared"}],"relics":[{"id":3,"name":"莲台","desc":"你的灵俑槽+1","src":"shared"}],"pailing":[{"id":10027,"name":"鼠灵"}],"baopai":[{"id":1,"name":"红宝牌"}]}}`)
+	cache := t.TempDir()
+	bundled := filepath.Join(t.TempDir(), "data.json")
+	if err := os.WriteFile(bundled, valid, 0600); err != nil {
+		t.Fatal(err)
+	}
+	cat, source, ok := localCatalog(cache, bundled)
+	if !ok || source != "随包图鉴" || cat.SlotDelta(3) != 1 {
+		t.Fatalf("bundled catalog failed: %s %v", source, ok)
+	}
+	if err := os.WriteFile(filepath.Join(cache, "data.json"), []byte(`{"data":{}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, source, ok = localCatalog(cache, bundled); !ok || source != "随包图鉴" {
+		t.Fatalf("invalid cache should fall back to bundled: %s %v", source, ok)
+	}
+	if err := os.WriteFile(filepath.Join(cache, "data.json"), valid, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, source, ok = localCatalog(cache, bundled); !ok || source[:len("离线缓存")] != "离线缓存" {
+		t.Fatalf("valid cache should win: %s %v", source, ok)
+	}
+	if err := os.WriteFile(bundled, []byte(`{"data":{}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(cache, "data.json")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok = localCatalog(cache, bundled); ok {
+		t.Fatal("invalid bundled data was accepted")
+	}
+	if _, _, ok = localCatalog(cache, ""); ok {
+		t.Fatal("missing local catalog was accepted")
+	}
+}
+
 func TestCatalogExcludesBossSkillsAndEnumPlaceholders(t *testing.T) {
 	raw := []byte(`{"data":{"lingyong":[{"id":1,"name":"娃娃"},{"id":10001,"name":"BOSS"},{"id":20039,"name":"技能"},{"id":98,"name":"雏凤","tags":["衍生"]}],"relics":[{"id":3,"name":"莲台"},{"id":999,"name":"未实装","src":"enum"}],"pailing":[{"id":10027,"name":"鼠灵"}],"baopai":[{"id":1,"name":"红宝牌"}]}}`)
 	cat, err := editor.ParseCatalog(raw)

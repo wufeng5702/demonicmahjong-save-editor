@@ -59,6 +59,40 @@ func writeCache(path string, raw []byte) error {
 	return os.Rename(f.Name(), path)
 }
 
+func bundledCatalogPath() string {
+	executable, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	path := filepath.Join(filepath.Dir(executable), "data.json")
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+	return path
+}
+
+func localCatalog(cache, bundled string) (*editor.Catalog, string, bool) {
+	cachePath := filepath.Join(cache, "data.json")
+	if raw, err := os.ReadFile(cachePath); err == nil {
+		if catalog, err := editor.ParseCatalog(raw); err == nil {
+			source := "离线缓存"
+			if info, err := os.Stat(cachePath); err == nil {
+				source += " · " + info.ModTime().Format("2006-01-02 15:04")
+			}
+			return catalog, source, true
+		}
+	}
+	if bundled != "" {
+		if raw, err := os.ReadFile(bundled); err == nil {
+			if catalog, err := editor.ParseCatalog(raw); err == nil {
+				return catalog, "随包图鉴", true
+			}
+		}
+	}
+	return nil, "", false
+}
+
 func onlineCatalog(client *http.Client, base, cache string) (*editor.Catalog, string, error) {
 	path := filepath.Join(cache, "data.json")
 	raw, networkErr := fetchResource(client, base+"/data.json", editor.MaxSize)

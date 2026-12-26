@@ -42,7 +42,7 @@ go run . --preview 127.0.0.1:8787 --save-dir .\save-copies
 
 默认从 [Wiki](https://demonicmahjong.wufeng.site/wiki/) 下载 `data.json` 和 `icons/{分类}/{ID}.webp`。图标分类为 `lingyong`、`relics`、`pailing`、`baopai`。应用图标和 34 张牌面图内嵌在 EXE 中。
 
-缓存保存在 `%LOCALAPPDATA%\DemonicMahjongSaveEditor\cache`。图标按图鉴版本缓存；网络不可用或新数据无效时，使用最近一次有效的图鉴缓存。缺图显示占位。可用本地 JSON 和 PNG 图标调试：
+启动时优先读取 `%LOCALAPPDATA%\DemonicMahjongSaveEditor\cache` 中有效的 `data.json`，其次读取 EXE 同目录的随包 `data.json`，没有本地图鉴时才联网下载；仍失败则提示选择本地 `data.json`。Release 工作流打包时会从 Wiki 下载最新的 `data.json` 放入 ZIP。缓存按图鉴版本保存图标；新数据无效时保留最近一次有效缓存，缺图显示占位。可用本地 JSON 和 PNG 图标调试：
 
 ```powershell
 .\bin\DemonicMahjongSaveEditor.exe --readonly --data .\resources\data.json --icons .\resources\icons
@@ -76,7 +76,7 @@ Release 正文取自版本标签的附注。
 | 路径 | 用途 |
 | --- | --- |
 | `main.go`、`service.go` | Wails 窗口、文件选择、编辑接口与只读预览 |
-| `resources.go` | 图鉴下载与缓存 |
+| `resources.go`、`catalog_prompt_windows.go` | 图鉴读取、下载、缓存与本地文件选择 |
 | `internal/editor/` | 存档解析、编辑校验、备份与写入 |
 | `web/`、`assets/paimian/` | 前端页面与内嵌牌面图 |
 | `tests/` | 前端测试 |

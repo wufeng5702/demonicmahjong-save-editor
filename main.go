@@ -43,8 +43,19 @@ func main() {
 	var cat *editor.Catalog
 	source := "本地图鉴"
 	if *data == "" {
-		cat, source, err = onlineCatalog(client, website, cache)
 		*data = website + "/data.json"
+		if local, localSource, ok := localCatalog(cache, bundledCatalogPath()); ok {
+			cat, source = local, localSource
+		} else if online, onlineSource, onlineErr := onlineCatalog(client, website, cache); onlineErr == nil {
+			cat, source = online, onlineSource
+		} else if *preview == "" {
+			cat, err = chooseLocalCatalog(cache, onlineErr)
+			if err == nil {
+				source = "本地图鉴"
+			}
+		} else {
+			err = onlineErr
+		}
 	} else {
 		cat, err = editor.LoadCatalog(*data)
 	}
